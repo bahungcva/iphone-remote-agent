@@ -1,0 +1,64 @@
+name: Build IRAgent (WebDriverAgent + iPhone Remote fast endpoints)
+
+on:
+  workflow_dispatch:
+    inputs:
+      wda_ref:
+        description: "Tag/nhánh appium/WebDriverAgent"
+        default: "v16.15.2"
+  push:
+    paths:
+      - "ir_agent.m"
+      - ".github/workflows/build-iragent.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      WDA_REF: ${{ github.event.inputs.wda_ref || 'v16.15.2' }}
+      SCHEME: WebDriverAgentRunner
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "16.4"
+
+      - name: Lấy mã nguồn WebDriverAgent ${{ env.WDA_REF }}
+        run: git clone --depth 1 --branch "$WDA_REF" https://github.com/appium/WebDriverAgent.git wda
+
+      - name: Gắn phần mở rộng IRAgent
+        run: |
+          cat ir_agent.m >> wda/WebDriverAgentLib/Commands/FBCustomCommands.m
+          tail -n 5 wda/WebDriverAgentLib/Commands/FBCustomCommands.m
+
+      - name: Build (không ký - ký lại bằng Sideloadly trên Windows)
+        working-directory: wda
+        run: |
+          set -o pipefail
+          xcodebuild clean build-for-testing \
+            -project WebDriverAgent.xcodeproj \
+            -derivedDataPath build \
+            -scheme "$SCHEME" \
+            -destination generic/platform=iOS \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 | tail -n 60
+
+      - name: Đóng gói IPA
+        run: |
+          APP="wda/build/Build/Products/Debug-iphoneos/$SCHEME-Runner.app"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          # bỏ Frameworks cấp trên cùng để XCTest lấy từ Developer Disk Image của máy (giống bản build chính thức)
+          rm -rf "out/Payload/$SCHEME-Runner.app/Frameworks"/*
+          # bỏ dSYM (Sideloadly lỗi -69 nếu còn)
+          find out/Payload -name "*.dSYM" -prune -exec rm -rf {} +
+          cd out && zip -qry ../IRAgent.ipa Payload && cd ..
+          ls -la IRAgent.ipa
+          grep -c "IR_FALLBACK" -a "out/Payload/$SCHEME-Runner.app/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IRAgent-ipa
+          path: IRAgent.ipa
+          retention-days: 30
