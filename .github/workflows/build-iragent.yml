@@ -6,6 +6,9 @@ on:
       wda_ref:
         description: "Tag/nhánh appium/WebDriverAgent"
         default: "v16.15.2"
+      runner:
+        description: "Máy build (macos-15-intel / macos-15)"
+        default: "macos-15-intel"
   push:
     paths:
       - "ir_agent.m"
@@ -13,7 +16,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 40
     env:
       WDA_REF: ${{ github.event.inputs.wda_ref || 'v16.15.2' }}
