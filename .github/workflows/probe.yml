@@ -1,8 +1,0 @@
-name: Probe
-on: workflow_dispatch
-jobs:
-  mac:
-    strategy: {fail-fast: false, matrix: {os: [macos-14, macos-latest, macos-13]}}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
-    steps: [{run: 'sw_vers; xcodebuild -version'}]
