@@ -14,6 +14,9 @@ on:
       - "ir_agent.m"
       - ".github/workflows/build-iragent.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
