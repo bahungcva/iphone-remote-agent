@@ -1,11 +1,16 @@
 
 // ============================================================================
+// IRAgent extension for WebDriverAgent
+// Copyright (c) 2026, bahungcva and contributors. BSD 3-Clause License (see LICENSE).
+// WebDriverAgent: Copyright (c) 2015-present, Facebook, Inc. BSD License
+// (see THIRD_PARTY_NOTICES.md). Not affiliated with Apple, Meta or Appium.
+// Provided AS IS, without warranty. Use only on devices you own or are authorized to control.
 // IRAgent - phần mở rộng cho WebDriverAgent dùng với iPhone Remote.
 // Được nối vào cuối WebDriverAgentLib/Commands/FBCustomCommands.m khi build
 // (xem .github/workflows/build-iragent.yml). Lớp tuân theo FBCommandHandler nên
 // WDA tự đăng ký các route bên dưới.
 //
-// Khác biệt so với /actions của WDA gốc (xem docs/WDA_toi_uu.md):
+// Khác biệt so với /actions của WDA gốc (xem README.md):
 //   * không cần session, không dò "app đang chạy" ở mỗi request
 //   * không phân tích chuỗi W3C actions, không tạo XCUICoordinate (vốn phải chụp snapshot app)
 //   * không chờ app "yên" (quiescence) trước/sau sự kiện

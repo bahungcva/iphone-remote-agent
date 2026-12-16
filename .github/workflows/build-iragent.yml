@@ -56,6 +56,8 @@ jobs:
           rm -rf "out/Payload/$SCHEME-Runner.app/Frameworks"/*
           # bỏ dSYM (Sideloadly lỗi -69 nếu còn)
           find out/Payload -name "*.dSYM" -prune -exec rm -rf {} +
+          cp wda/LICENSE "out/Payload/$SCHEME-Runner.app/WebDriverAgent-LICENSE.txt"
+          cp LICENSE "out/Payload/$SCHEME-Runner.app/IRAgent-LICENSE.txt"
           cd out && zip -qry ../IRAgent.ipa Payload && cd ..
           ls -la IRAgent.ipa
           grep -c "IR_FALLBACK" -a "out/Payload/$SCHEME-Runner.app/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
@@ -63,5 +65,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: IRAgent-ipa
-          path: IRAgent.ipa
+          path: |
+            IRAgent.ipa
+            LICENSE
+            THIRD_PARTY_NOTICES.md
+            README.md
           retention-days: 30
