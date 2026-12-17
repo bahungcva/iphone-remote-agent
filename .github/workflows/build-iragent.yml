@@ -57,6 +57,12 @@ jobs:
           APP="wda/build/Build/Products/Debug-iphoneos/$SCHEME-Runner.app"
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
+          # IRAgent 1.1: quyền thêm ảnh/video + cho PC chép file vào Documents qua cáp
+          PL="out/Payload/$SCHEME-Runner.app/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'IRAgent lưu ảnh/video do iPhone Remote gửi vào thư viện Ảnh.'" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'IRAgent tạo album cho ảnh/video do iPhone Remote gửi.'" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PL"
+          plutil -p "$PL" | grep -E "Photo|FileSharing"
           # bỏ Frameworks cấp trên cùng để XCTest lấy từ Developer Disk Image của máy (giống bản build chính thức)
           rm -rf "out/Payload/$SCHEME-Runner.app/Frameworks"/*
           # bỏ dSYM (Sideloadly lỗi -69 nếu còn)
@@ -65,7 +71,7 @@ jobs:
           cp LICENSE "out/Payload/$SCHEME-Runner.app/IRAgent-LICENSE.txt"
           cd out && zip -qry ../IRAgent.ipa Payload && cd ..
           ls -la IRAgent.ipa
-          grep -c "IR_FALLBACK" -a "out/Payload/$SCHEME-Runner.app/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
+          grep -c "IR_MEDIA" -a "out/Payload/$SCHEME-Runner.app/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

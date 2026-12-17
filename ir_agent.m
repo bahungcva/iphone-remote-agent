@@ -26,8 +26,9 @@
 #import "RouteResponse.h"
 #import "FBCommandStatus.h"
 @import UniformTypeIdentifiers;
+@import Photos;
 
-static NSString *const IR_AGENT_VERSION = @"1.0";
+static NSString *const IR_AGENT_VERSION = @"1.1";
 
 @interface IRBinaryPayload : NSObject <FBResponsePayload>
 @property (nonatomic, copy) NSData *data;
@@ -61,6 +62,11 @@ static NSTimeInterval irOrientationTime = 0;
     [[FBRoute POST:@"/ir/path"].withoutSession respondWithTarget:self action:@selector(handlePath:)],
     // standalone: không phải xếp hàng sau các lệnh chậm (tìm element, đọc cây UI...)
     [[FBRoute POST:@"/ir/frame"].withoutSession.standalone respondWithTarget:self action:@selector(handleFrame:)],
+    // ảnh/video: PC chép file qua cáp (AFC/house_arrest) vào Documents/ir_inbox, rồi gọi import
+    [[FBRoute GET:@"/ir/media/status"].withoutSession respondWithTarget:self action:@selector(handleMediaStatus:)],
+    [[FBRoute POST:@"/ir/media/auth"].withoutSession respondWithTarget:self action:@selector(handleMediaAuth:)],
+    [[FBRoute POST:@"/ir/media/import"].withoutSession respondWithTarget:self action:@selector(handleMediaImport:)],
+    [[FBRoute POST:@"/ir/media/clear"].withoutSession respondWithTarget:self action:@selector(handleMediaClear:)],
   ];
 }
 
@@ -108,7 +114,7 @@ static NSTimeInterval irOrientationTime = 0;
 + (id<FBResponsePayload>)handlePing:(FBRouteRequest *)request
 {
   UIInterfaceOrientation o = [self orientation:YES];
-  return FBResponseWithObject(@{@"irAgent": IR_AGENT_VERSION, @"orientation": @(o)});
+  return FBResponseWithObject(@{@"irAgent": IR_AGENT_VERSION, @"orientation": @(o), @"media": @YES});
 }
 
 // {x, y, count=1, duration=0.05 (giây giữ), interval=0.08 (giữa các lần chạm)}
@@ -222,6 +228,227 @@ static NSTimeInterval irOrientationTime = 0;
   return payload;
 }
 
+// ---------------------------------------------------------------------------
+// Ảnh / video vào thư viện Ảnh (IRAgent 1.1)
+//   GET  /ir/media/status  → quyền Ảnh, danh sách file trong inbox, các job gần nhất
+//   POST /ir/media/auth    {level: "add"|"readwrite"} → hiện hộp hỏi quyền nếu chưa hỏi (không chờ)
+//   POST /ir/media/import  {files: [tên], album?, date? (unix giây), keep?} → {job}
+//   POST /ir/media/clear   → xóa mọi file còn trong inbox
+// File nằm ở <container>/Documents/ir_inbox (PC chép qua house_arrest VendContainer).
+// Import chạy ở hàng đợi nền nên không chặn các lệnh chạm/vuốt.
+// ---------------------------------------------------------------------------
+
+static dispatch_queue_t irMediaQueue;
+static NSMutableDictionary<NSString *, NSDictionary *> *irJobs;
+static NSInteger irJobSeq = 0;
+
+static NSString *irAuthName(PHAuthorizationStatus s)
+{
+  switch (s) {
+    case PHAuthorizationStatusAuthorized: return @"authorized";
+    case PHAuthorizationStatusLimited: return @"limited";
+    case PHAuthorizationStatusDenied: return @"denied";
+    case PHAuthorizationStatusRestricted: return @"restricted";
+    default: return @"notDetermined";
+  }
+}
+
++ (void)mediaInit
+{
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    irMediaQueue = dispatch_queue_create("ir.media", DISPATCH_QUEUE_SERIAL);
+    irJobs = [NSMutableDictionary dictionary];
+  });
+}
+
++ (NSString *)inboxPath
+{
+  NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+  NSString *p = [docs stringByAppendingPathComponent:@"ir_inbox"];
+  [[NSFileManager defaultManager] createDirectoryAtPath:p withIntermediateDirectories:YES attributes:nil error:nil];
+  return p;
+}
+
++ (id<FBResponsePayload>)mediaError:(NSString *)why
+{
+  return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:[NSString stringWithFormat:@"IR_MEDIA: %@", why]
+                                                                    traceback:nil]);
+}
+
++ (void)setJob:(NSString *)jid state:(NSString *)state done:(NSUInteger)done total:(NSUInteger)total ok:(NSArray *)ok errors:(NSArray *)errs
+{
+  @synchronized (irJobs) {
+    irJobs[jid] = @{@"state": state, @"done": @(done), @"total": @(total), @"ok": [ok copy], @"errors": [errs copy]};
+    while (irJobs.count > 20) {
+      NSString *oldest = [[irJobs.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+        return [@(a.integerValue) compare:@(b.integerValue)];
+      }] firstObject];
+      [irJobs removeObjectForKey:oldest];
+    }
+  }
+}
+
++ (id<FBResponsePayload>)handleMediaStatus:(FBRouteRequest *)request
+{
+  [self mediaInit];
+  NSString *inbox = [self inboxPath];
+  NSArray *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:inbox error:nil] ?: @[];
+  NSDictionary *jobs;
+  @synchronized (irJobs) {
+    jobs = [irJobs copy];
+  }
+  return FBResponseWithObject(@{
+    @"add": irAuthName([PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly]),
+    @"readwrite": irAuthName([PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite]),
+    @"inbox": @"Documents/ir_inbox",
+    @"files": files,
+    @"jobs": jobs,
+  });
+}
+
++ (id<FBResponsePayload>)handleMediaAuth:(FBRouteRequest *)request
+{
+  BOOL rw = [request.arguments[@"level"] isEqual:@"readwrite"];
+  PHAccessLevel level = rw ? PHAccessLevelReadWrite : PHAccessLevelAddOnly;
+  PHAuthorizationStatus s = [PHPhotoLibrary authorizationStatusForAccessLevel:level];
+  if (s == PHAuthorizationStatusNotDetermined) {
+    // không chờ: hộp hỏi quyền của hệ thống hiện lên, tool (hoặc người dùng) bấm Cho phép
+    [PHPhotoLibrary requestAuthorizationForAccessLevel:level handler:^(PHAuthorizationStatus status) {}];
+    return FBResponseWithObject(@{@"status": @"notDetermined", @"prompted": @YES});
+  }
+  return FBResponseWithObject(@{@"status": irAuthName(s), @"prompted": @NO});
+}
+
++ (id<FBResponsePayload>)handleMediaClear:(FBRouteRequest *)request
+{
+  NSString *inbox = [self inboxPath];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSUInteger n = 0;
+  for (NSString *f in [fm contentsOfDirectoryAtPath:inbox error:nil] ?: @[]) {
+    if ([fm removeItemAtPath:[inbox stringByAppendingPathComponent:f] error:nil]) {
+      n++;
+    }
+  }
+  return FBResponseWithObject(@{@"removed": @(n)});
+}
+
++ (PHAssetCollection *)albumNamed:(NSString *)title error:(NSError **)error
+{
+  if ([PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelReadWrite] != PHAuthorizationStatusAuthorized) {
+    if (error) {
+      *error = [NSError errorWithDomain:@"IRAgent" code:1
+                               userInfo:@{NSLocalizedDescriptionKey: @"album needs full Photos access (readwrite)"}];
+    }
+    return nil;
+  }
+  PHFetchOptions *fo = [[PHFetchOptions alloc] init];
+  fo.predicate = [NSPredicate predicateWithFormat:@"title == %@", title];
+  PHAssetCollection *c = [PHAssetCollection fetchAssetCollectionsWithType:PHAssetCollectionTypeAlbum
+                                                                  subtype:PHAssetCollectionSubtypeAlbumRegular
+                                                                  options:fo].firstObject;
+  if (c) {
+    return c;
+  }
+  __block NSString *cid = nil;
+  BOOL ok = [[PHPhotoLibrary sharedPhotoLibrary] performChangesAndWait:^{
+    cid = [PHAssetCollectionChangeRequest creationRequestForAssetCollectionWithTitle:title].placeholderForCreatedAssetCollection.localIdentifier;
+  } error:error];
+  if (!ok || nil == cid) {
+    return nil;
+  }
+  return [PHAssetCollection fetchAssetCollectionsWithLocalIdentifiers:@[cid] options:nil].firstObject;
+}
+
++ (void)runImport:(NSString *)jid paths:(NSArray<NSString *> *)paths album:(NSString *)album keep:(BOOL)keep date:(NSDate *)date
+{
+  NSMutableArray *ok = [NSMutableArray array];
+  NSMutableArray *errs = [NSMutableArray array];
+  PHAssetCollection *coll = nil;
+  if (album) {
+    NSError *e = nil;
+    coll = [self albumNamed:album error:&e];
+    if (nil == coll) {
+      [errs addObject:@{@"file": @"", @"error": [NSString stringWithFormat:@"album: %@", e.localizedDescription ?: @"unavailable"]}];
+    }
+  }
+  NSArray *videoExt = @[@"mp4", @"mov", @"m4v", @"3gp"];
+  [self setJob:jid state:@"running" done:0 total:paths.count ok:ok errors:errs];
+  NSUInteger done = 0;
+  for (NSString *p in paths) {
+    BOOL video = [videoExt containsObject:p.pathExtension.lowercaseString];
+    NSURL *url = [NSURL fileURLWithPath:p];
+    __block NSString *localId = nil;
+    NSError *err = nil;
+    BOOL success = [[PHPhotoLibrary sharedPhotoLibrary] performChangesAndWait:^{
+      PHAssetCreationRequest *req = [PHAssetCreationRequest creationRequestForAsset];
+      PHAssetResourceCreationOptions *opt = [[PHAssetResourceCreationOptions alloc] init];
+      opt.shouldMoveFile = !keep;
+      opt.originalFilename = p.lastPathComponent;
+      [req addResourceWithType:(video ? PHAssetResourceTypeVideo : PHAssetResourceTypePhoto) fileURL:url options:opt];
+      if (date) {
+        req.creationDate = date;
+      }
+      PHObjectPlaceholder *ph = req.placeholderForCreatedAsset;
+      localId = ph.localIdentifier;
+      if (coll) {
+        [[PHAssetCollectionChangeRequest changeRequestForAssetCollection:coll] addAssets:@[ph]];
+      }
+    } error:&err];
+    if (success) {
+      [ok addObject:@{@"file": p.lastPathComponent, @"id": localId ?: @"", @"video": @(video)}];
+      if (!keep) {
+        [[NSFileManager defaultManager] removeItemAtPath:p error:nil];
+      }
+    } else {
+      [errs addObject:@{@"file": p.lastPathComponent, @"error": err.localizedDescription ?: @"failed"}];
+    }
+    done++;
+    [self setJob:jid state:@"running" done:done total:paths.count ok:ok errors:errs];
+  }
+  [self setJob:jid state:@"done" done:done total:paths.count ok:ok errors:errs];
+}
+
++ (id<FBResponsePayload>)handleMediaImport:(FBRouteRequest *)request
+{
+  [self mediaInit];
+  NSArray *names = request.arguments[@"files"];
+  if (![names isKindOfClass:NSArray.class] || names.count == 0 || names.count > 500) {
+    return [self mediaError:@"files must be an array of 1..500 names"];
+  }
+  id albumArg = request.arguments[@"album"];
+  NSString *album = ([albumArg isKindOfClass:NSString.class] && [albumArg length] > 0) ? albumArg : nil;
+  BOOL keep = [request.arguments[@"keep"] boolValue];
+  id ts = request.arguments[@"date"];
+  NSDate *date = [ts isKindOfClass:NSNumber.class] ? [NSDate dateWithTimeIntervalSince1970:[ts doubleValue]] : nil;
+  NSString *inbox = [self inboxPath];
+  NSMutableArray *paths = [NSMutableArray array];
+  for (id n in names) {
+    if (![n isKindOfClass:NSString.class]) {
+      return [self mediaError:@"file names must be strings"];
+    }
+    NSString *safe = [(NSString *)n lastPathComponent];
+    if (safe.length == 0 || [safe hasPrefix:@"."]) {
+      return [self mediaError:[NSString stringWithFormat:@"bad file name: %@", n]];
+    }
+    NSString *p = [inbox stringByAppendingPathComponent:safe];
+    if (![[NSFileManager defaultManager] fileExistsAtPath:p]) {
+      return [self mediaError:[NSString stringWithFormat:@"not in inbox: %@", safe]];
+    }
+    [paths addObject:p];
+  }
+  NSString *jid;
+  @synchronized (irJobs) {
+    jid = [NSString stringWithFormat:@"%ld", (long)++irJobSeq];
+  }
+  [self setJob:jid state:@"queued" done:0 total:paths.count ok:@[] errors:@[]];
+  dispatch_async(irMediaQueue, ^{
+    [self runImport:jid paths:paths album:album keep:keep date:date];
+  });
+  return FBResponseWithObject(@{@"job": jid, @"total": @(paths.count)});
+}
+
 @end
+
 
 #endif
