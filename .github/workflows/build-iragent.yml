@@ -59,9 +59,9 @@ jobs:
           cp -R "$APP" out/Payload/
           # IRAgent 1.1: quyền thêm ảnh/video + cho PC chép file vào Documents qua cáp
           PL="out/Payload/$SCHEME-Runner.app/Info.plist"
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryAddUsageDescription string 'IRAgent lưu ảnh/video do iPhone Remote gửi vào thư viện Ảnh.'" "$PL"
-          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'IRAgent tạo album cho ảnh/video do iPhone Remote gửi.'" "$PL"
-          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PL"
+          plutil -replace NSPhotoLibraryAddUsageDescription -string "IRAgent lưu ảnh/video do iPhone Remote gửi vào thư viện Ảnh." "$PL"
+          plutil -replace NSPhotoLibraryUsageDescription -string "IRAgent tạo album cho ảnh/video do iPhone Remote gửi." "$PL"
+          plutil -replace UIFileSharingEnabled -bool YES "$PL"
           plutil -p "$PL" | grep -E "Photo|FileSharing"
           # bỏ Frameworks cấp trên cùng để XCTest lấy từ Developer Disk Image của máy (giống bản build chính thức)
           rm -rf "out/Payload/$SCHEME-Runner.app/Frameworks"/*
