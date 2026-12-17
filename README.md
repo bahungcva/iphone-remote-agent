@@ -22,6 +22,13 @@ Repo này chỉ **thêm** các endpoint bỏ qua những bước trên. Không c
 | `POST /ir/swipe` | Vuốt từ (`x1`,`y1`) tới (`x2`,`y2`) |
 | `POST /ir/path` | Cử chỉ 1–5 ngón theo đường đi tùy ý |
 | `POST /ir/frame` | Ảnh JPEG thu nhỏ của màn hình (route standalone) |
+| `GET /ir/media/status` | (1.1) Quyền Ảnh, file đang chờ trong `Documents/ir_inbox`, các job gần nhất |
+| `POST /ir/media/auth` | (1.1) Xin quyền Ảnh (`level`: `add` / `readwrite`), không chờ |
+| `POST /ir/media/import` | (1.1) Lưu các file trong inbox vào thư viện Ảnh (`files`, `album?`, `date?`, `keep?`) → `job` |
+| `POST /ir/media/clear` | (1.1) Xóa file còn sót trong inbox |
+
+Từ 1.1, PC chép ảnh/video qua cáp vào `Documents/ir_inbox` của app (AFC / house_arrest; app bật `UIFileSharingEnabled`), rồi gọi `/ir/media/import`.
+Lưu chạy ở hàng đợi nền nên không chặn chạm/vuốt. Lần đầu iOS hỏi quyền Ảnh cho app.
 
 Nếu màn hình không ở hướng dọc, các endpoint chạm trả lỗi `IR_FALLBACK`. Client nên quay về `/actions` của WDA.
 
