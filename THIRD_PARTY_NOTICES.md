@@ -2,8 +2,10 @@
 
 The IRAgent build downloads, compiles and redistributes **WebDriverAgent**
 (https://github.com/appium/WebDriverAgent, maintained by the Appium project,
-originally created by Facebook). It is used unmodified except that the
-additive file `ir_agent.m` is appended to `FBCustomCommands.m` at build time.
+originally created by Facebook). It is modified at build time:
+the file `ir_agent.m` is appended to `FBCustomCommands.m`, and `patch_auth.py`
+adds an access-token check to `FBTCPSocket.m`, `FBHTTPServer.m` and
+`FBMjpegServer.m`.
 
 Its license follows in full.
 

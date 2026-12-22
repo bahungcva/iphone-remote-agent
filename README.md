@@ -1,6 +1,6 @@
 # iphone-remote-agent (IRAgent)
 
-**IRAgent** = [Appium WebDriverAgent](https://github.com/appium/WebDriverAgent) (bản gốc, không sửa)
+**IRAgent** = [Appium WebDriverAgent](https://github.com/appium/WebDriverAgent) 
 + một file mở rộng [`ir_agent.m`](ir_agent.m) thêm vài HTTP endpoint nhanh dùng cho công cụ điều khiển iPhone từ PC.
 
 *English summary below.*
@@ -13,7 +13,7 @@ Khi dùng WDA để tự động hóa thao tác trên **chính iPhone của mìn
 - WDA phân tích chuỗi lệnh theo chuẩn W3C;
 - WDA đứng chờ app hết chuyển động, mặc định tới 2 giây.
 
-Repo này chỉ **thêm** các endpoint bỏ qua những bước trên. Không có dòng nào của WDA bị sửa hay xóa.
+Repo này **thêm** các endpoint bỏ qua những bước trên. Từ 1.2, [`patch_auth.py`](patch_auth.py) còn vá lớp mạng của WDA để đòi mật khẩu (xem dưới).
 
 | Endpoint | Chức năng |
 |---|---|
@@ -32,11 +32,20 @@ Lưu chạy ở hàng đợi nền nên không chặn chạm/vuốt. Lần đầ
 
 Nếu màn hình không ở hướng dọc, các endpoint chạm trả lỗi `IR_FALLBACK`. Client nên quay về `/actions` của WDA.
 
+## Mật khẩu (1.2)
+
+WDA gốc nhận lệnh từ bất kỳ ai cùng mạng Wi-Fi. IRAgent 1.2 chặn việc đó:
+
+- PC trao mật khẩu lúc khởi chạy qua biến môi trường `IR_TOKEN` (ít nhất 16 ký tự). Mọi yêu cầu tới cổng 8100 và cổng hình 9100 phải có header `X-IR-Token`. Sai thì nhận 401 hoặc bị cắt kết nối.
+- Không có `IR_TOKEN` thì IRAgent chỉ nhận kết nối từ chính iPhone (cáp USB qua usbmux), không nhận từ Wi-Fi.
+- IPA không chứa mật khẩu nào.
+- Dữ liệu vẫn đi bằng HTTP thường: người nghe lén được mạng Wi-Fi có thể thấy mật khẩu. Chỉ dùng mạng tin cậy.
+
 ## Build
 
 Workflow [`.github/workflows/build-iragent.yml`](.github/workflows/build-iragent.yml) chạy 4 bước:
 1. Tải mã nguồn WDA từ repo chính thức của Appium (tag mặc định `v16.15.2`).
-2. Nối `ir_agent.m` vào `WebDriverAgentLib/Commands/FBCustomCommands.m`.
+2. Nối `ir_agent.m` vào `WebDriverAgentLib/Commands/FBCustomCommands.m` và chạy `patch_auth.py`.
 3. Build với `CODE_SIGNING_ALLOWED=NO`.
 4. Đóng gói thành `IRAgent.ipa` **chưa ký**, kèm giấy phép.
 
@@ -64,14 +73,14 @@ Repo **không** phát hành bản đã ký và không chứa chứng chỉ, khó
 
 ## Giấy phép
 
-- Phần mở rộng trong repo này (`ir_agent.m`, workflow, tài liệu) dùng giấy phép **BSD 3-Clause**, xem [LICENSE](LICENSE).
+- Phần mở rộng trong repo này (`ir_agent.m`, `patch_auth.py`, workflow, tài liệu) dùng giấy phép **BSD 3-Clause**, xem [LICENSE](LICENSE).
 - WebDriverAgent © 2015-present Facebook, Inc. và những người đóng góp, dùng giấy phép BSD. Toàn văn nằm trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Bản build kèm theo giấy phép này.
 
 ---
 
 ## English summary
 
-IRAgent is the unmodified Appium WebDriverAgent plus one additive source file, `ir_agent.m`.
+IRAgent is Appium WebDriverAgent plus one additive source file, `ir_agent.m`, and a small build-time patch, `patch_auth.py`, that requires a token (`IR_TOKEN` / `X-IR-Token`) on the control and MJPEG ports.
 - The file adds low-latency coordinate endpoints under `/ir/*` for automating **your own** iOS devices.
 - The CI workflow fetches the official WDA source, appends the extension and builds an **unsigned** IPA. Users sign it themselves.
 - This project is not affiliated with or endorsed by Apple, Meta/Facebook or the Appium project. All trademarks belong to their owners.

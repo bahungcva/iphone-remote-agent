@@ -25,10 +25,11 @@
 #import "FBImageProcessor.h"
 #import "RouteResponse.h"
 #import "FBCommandStatus.h"
+#import "../Routing/IRAuth.h"
 @import UniformTypeIdentifiers;
 @import Photos;
 
-static NSString *const IR_AGENT_VERSION = @"1.1";
+static NSString *const IR_AGENT_VERSION = @"1.2";
 
 @interface IRBinaryPayload : NSObject <FBResponsePayload>
 @property (nonatomic, copy) NSData *data;
@@ -114,7 +115,7 @@ static NSTimeInterval irOrientationTime = 0;
 + (id<FBResponsePayload>)handlePing:(FBRouteRequest *)request
 {
   UIInterfaceOrientation o = [self orientation:YES];
-  return FBResponseWithObject(@{@"irAgent": IR_AGENT_VERSION, @"orientation": @(o), @"media": @YES});
+  return FBResponseWithObject(@{@"irAgent": IR_AGENT_VERSION, @"orientation": @(o), @"media": @YES, @"auth": @(nil != IRAuthToken())});
 }
 
 // {x, y, count=1, duration=0.05 (giây giữ), interval=0.08 (giữa các lần chạm)}

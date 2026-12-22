@@ -12,6 +12,7 @@ on:
   push:
     paths:
       - "ir_agent.m"
+      - "patch_auth.py"
       - ".github/workflows/build-iragent.yml"
 
 permissions:
@@ -40,6 +41,8 @@ jobs:
         run: |
           cat ir_agent.m >> wda/WebDriverAgentLib/Commands/FBCustomCommands.m
           tail -n 5 wda/WebDriverAgentLib/Commands/FBCustomCommands.m
+          # 1.2: đòi mật khẩu trên cổng điều khiển và cổng hình
+          python3 patch_auth.py wda
 
       - name: Build (không ký - ký lại bằng Sideloadly trên Windows)
         working-directory: wda
@@ -75,7 +78,10 @@ jobs:
           cp LICENSE "$APP/IRAgent-LICENSE.txt"
           cd out && zip -qry ../IRAgent.ipa Payload && cd ..
           ls -la IRAgent.ipa
-          grep -c "IR_MEDIA" -a "$APP/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
+          BIN="$APP/PlugIns/WebDriverAgentRunner.xctest/Frameworks/WebDriverAgentLib.framework/WebDriverAgentLib"
+          grep -c "IR_MEDIA" -a "$BIN"
+          grep -c "IR_AUTH" -a "$BIN"
+          grep -c "IR_TOKEN" -a "$BIN"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
